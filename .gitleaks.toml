@@ -1,0 +1,11 @@
+title = "glimmer-12gb-bench gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Narrow match-only allowlist for deterministic synthetic needle identifiers in results JSON"
+regexTarget = "match"
+regexes = [
+  '''GATE-REF-[0-9a-f]{16}''',
+]

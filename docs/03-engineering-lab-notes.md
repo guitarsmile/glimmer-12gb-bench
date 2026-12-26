@@ -1,0 +1,24 @@
+# 03 — Engineering Lab Notes (`v1.0` Calibration → `v1.1` Forensic Hardening)
+
+## Part A — Initial Harness Calibration Observations (Pre-`v1.0` Pilot Notes)
+
+*Note: Items 1–5 below record engineering observations encountered during interactive harness bring-up prior to frozen campaign logging.*
+
+1. **Silent CPU Fallback on `libcudart` Minor-Symbol Mismatch (`cudaLaunchHostFunc_v2`):** `llama.cpp b13636` (`ubuntu-cuda-13.5-x64`) loads `libggml-cuda.so` via `dlopen()`. Against an older `CUDA 13.0` runtime (`libcudart.so.13.0`), `dlopen` failed silently on missing symbol `cudaLaunchHostFunc_v2`, returning `(none)` on `--list-devices`. Bundling verified `cudart 13.5` (`009690c1...`) and enforcing a fail-closed check requiring both `CUDA0` and `RTX` resolved the issue.
+2. **Lazy `cublasCreate_v2` + `DFlash-2` Feature Buffer Post-Load OOM:** At `ngl=28` with `DFlash-2` (`-ngld 99`), weights loaded cleanly (`/v1/models` `200 OK`), but the first forward pass triggered lazy `cublasCreate_v2` workspace + `DFlash-2` feature-buffer allocation and failed with `cudaMalloc failed: out of memory`. Lowering to `ngl=24` (`-ctkd q8_0 -ctvd q8_0`) and running a mandatory 2-token `cuBLAS` warmup probe stabilized startup.
+3. **Zero-Copy `mmap` Sequential Pre-Read vs. Heap Duplication (`--load-mode none`):** While `--load-mode none` avoids cold 4 KiB page faults on `mmap`, eagerly allocating `33.6 GiB` in anonymous heap alongside Linux page cache created memory pressure on `59.2 GiB` RAM. Using zero-copy `mmap` with sequential pre-read (`_prewarm_file_page_cache()`) on startup and advisory `POSIX_FADV_DONTNEED` on teardown avoided heap+cache duplication.
+4. **Asynchronous Background Loading (`HTTP 503`) in `Basalt v0.10.0`:** `Basalt` binds its HTTP socket immediately while streaming `NVFP4` weights and `PLE` tables in the background, returning `HTTP 503` on `/health` until ready; `start_target_server()` waits for `/health` readiness plus a synchronous 2-token barrier.
+5. **WAL 23-Byte Header Offset Collision (`t2_wal_frame_parser`):** Corrupting byte `20` mutated `val_len` inside `>4sIQBHI` (`23` B) instead of payload; moving payload corruption to byte `23` isolated `CRC32` verification.
+
+---
+
+## Part B — Independent Forensic Audit Findings & `Contract v1.1` Upgrades
+
+Following `v1.0` data collection (`archived` with SHA-256 manifest), an independent read-only forensic audit identified six methodological/editorial blockers (`B01`–`B06`) and twelve high-priority improvements (`H01`–`H12`), all resolved in `Contract v1.1`:
+
+1. **Both `pswpin` and `pswpout` Gated (`B01`):** `v1.0` had `0 B` `pswpout` across all 75 windows, but because the host started with `3.3543 GiB` of pre-existing desktop swap, `/proc/vmstat` recorded `1,419.81 MiB` of cumulative host `pswpin` across 29/30 `C1` speed windows. `Contract v1.1` enforces `SwapUsed <= 0.05 GiB` pre-flight and requires both `pswpin == 0` and `pswpout == 0`.
+2. **GGUF Binary Header Verification & KV Equations (`B02`, `H03`):** Added `read_gguf_header_summary()` to extract `d_k = d_v = 128` (`2` KV heads, `39` SWA + `13` Global layers), `27.85B` text parameters (`4.51 BPW` INT4, `3.08 BPW` `UD-IQ2_XXS`), and `35.88B + 20.50B PLE` (`5.12 BPW`) on Qwen4 directly from GGUF headers, separating logical KV occupancy (`3.73 GiB` at `1M` `NVFP4`) from runtime ring allocations (`3.81 GiB` in `Basalt`).
+3. **Hermetic Minimal-Root `bwrap` & Unhinted Expanded Oracles (`B03`, `B05`, `H10`, `H11`):** Replaced `--ro-bind / /` with minimal system-only read-only mounts (`--unshare-all --clearenv`, hiding `/home` and `/mnt`), stripped all `# BUG` comments, expanded hidden oracles to `24` tests (`6` per task, including independent binary WAL packing), restricted `write_file` to the single implementation file, and moved final verification into a separate clean directory (`agent_loop_wall_s` + `verification_wall_s`).
+4. **Per-Campaign Layer Placement & `5×5` Latin Square (`B04`, `H01`, `H06`, `M01`):** Recorded exact per-run `offloaded_layers` (exposing `glimmer15_iq2xxs_vram`'s `50/53` fallback at `32k`/`36k` context vs. `53/53` at `16k`), upgraded `C1` to a true `5×5` position-balanced cyclic Latin square with per-window fail-closed preflight and hash-verified `--resume`.
+5. **Full-Context Document-Grounded QA Across Dual Budgets (`B06`, `H08`):** Replaced substring regexes with boundary-aware semantic contracts tested against 12 adversarial counter-proofs, preserved 100% full `answer_content` + `finish_reason`, and added an unconstrained `max_tokens = 1536` control alongside `max_tokens = 640`.
+6. **Independent Fail-Closed Auditor, Table-Aware Reconciler & Linear OG Bars (`M04`, Section 4):** Removed shared hashing from `audit_artifacts.py`, upgraded `verify_article_claims.py` to parse Markdown tables by row/column over unrounded ratios, and made all SVG and Open Graph bar widths strictly proportional to measured values.

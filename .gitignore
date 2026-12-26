@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.env.local
+archive_private/
+results/logs/
+results/vision_charts/
+editorial_assets/
+*.tar.gz
+*.tar.gz.sha256

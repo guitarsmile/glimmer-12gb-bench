@@ -1,0 +1,220 @@
+{
+  "corpus_version": "v1.1",
+  "workload_type": "full_context_document_grounded_qa",
+  "documents": [
+    {
+      "doc_id": "DOC-01",
+      "title": "ADR-0041 (2026-09-10, SUPERSEDED): Initial Storage Gateway Buffering",
+      "text": "Status: SUPERSEDED by ADR-0058 on 2026-11-28. Under ADR-0041, the ingest gateway buffered incoming CDC batches on local NVMe spool `/var/spool/cdc-buffer` with `max_spool_gib = 48` and flushed every `300` seconds to object storage bucket `s3://raw-events-v1` using `GZIP` compression."
+    },
+    {
+      "doc_id": "DOC-02",
+      "title": "ADR-0058 (2026-11-28, ACTIVE): Zero-Spool Direct Streaming & Zstd Migration",
+      "text": "Status: ACTIVE (supersedes ADR-0041). Local NVMe spooling `/var/spool/cdc-buffer` is permanently decommissioned after a disk-full incident. The ingest gateway now streams micro-batches directly every `45` seconds into `s3://lake-bronze-v2` compressed with `ZSTD` level `3`, capped at `max_inflight_mib = 1536` in RAM."
+    },
+    {
+      "doc_id": "DOC-03",
+      "title": "Runbook RB-12: Corporate Sandbox Network Boundary (`corp-iso-net`)",
+      "text": "The corporate VM `Corp-VDI-01` runs exclusively on `tap-corp0` attached to bridge `virbr-corp` (`10.77.0.2/24`, DNS `9.9.9.9`). Host nftables table `inet corp_fence` drops all packets to RFC1918 subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), loopback, and overlay mesh `100.64.0.0/10`. Mounting host directories (`virtiofs`, `9p`, SMB) or enabling SPICE file transfer is strictly prohibited. One-way transfers from host to VM must attach a read-only ISO9660 image on `sdb`."
+    },
+    {
+      "doc_id": "DOC-04",
+      "title": "Telemetry Report TR-09: Lakehouse Compaction & Read Amplification",
+      "text": "Across 32,000,000 rows in 64 Parquet files (1,568.0 MB base), 100 commits under 25 ms S3 RTT produced: Target `alpha_cow` total write time `712.4 s` and Q2 scan `3.40 s` (64 GETs, 7.42 MB read); Target `beta_dv` total write time `122.1 s` and Q2 scan `89.71 s` (764 GETs, 1,371.2 MB read). Post-REORG on `beta_dv` reduced Q2 scan to `1.04 s`, but retained `198` obsolete `.bin` objects (`521.3 MB` total obsolete footprint) until explicit `VACUUM RETAIN 0 HOURS`."
+    },
+    {
+      "doc_id": "DOC-05",
+      "title": "Runbook RB-19: Encrypted Backup & PostgreSQL Role Separation",
+      "text": "Nightly backup timer triggers at `03:15 UTC` via `ops-backup.service` with `REQUIRE_PG_DUMP=true`. PostgreSQL 17 separates `orchestrator_app` (owner of DB `orch_meta`, zero access to `analytics_dw`) and `warehouse_app` (DML on schemas `bronze`, `silver`, `gold` in `analytics_dw`, no SUPERUSER). Restic repository `repo-7f3a91c2` targets encrypted cloud remote `b2_offsite:prod-restic` with retention `--keep-daily 7 --keep-weekly 4 --keep-monthly 6` grouped by `host,tags`."
+    },
+    {
+      "doc_id": "DOC-06",
+      "title": "Hardware Capacity Sheet HC-04: Edge Inference Node `edge-gpu-02`",
+      "text": "Node `edge-gpu-02` has 1x GPU with `12,227 MiB` total VRAM (`1,050 MiB` reserved by display/driver, leaving `11,177 MiB` usable budget) and `59.2 GiB` usable DDR5 RAM (`72.0 GB/s` sustained read). Service `embed-worker` pins `620 MiB` VRAM continuously when active. Swap must remain `0 B`; any workload exceeding `51.0 GiB` total host RAM triggers admission refusal."
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "rag_01_temporal_supersession",
+      "category": "temporal-conflict",
+      "question": "According to the CURRENT active architecture, what compression codec, flush interval, target S3 bucket, and local disk spool path does the ingest gateway use? Cite the document IDs.",
+      "must_match_all": [
+        "DOC-02",
+        "\\bZSTD\\b",
+        "(?<![0-9.])45(?![0-9]|\\.[0-9])",
+        "s3://lake-bronze-v2(?![a-zA-Z0-9_-])",
+        "(decommission|no local|zero-spool|not use|does not use|removed|none|eliminat)"
+      ],
+      "must_not_match": [
+        "(currently|now|still|actively)\\s+(uses|buffers|writes|spools)[^.\\n]{0,50}/var/spool/cdc-buffer",
+        "/var/spool/cdc-buffer[^.\\n]{0,40}is\\s+(still\\s+)?(active|used|enabled)",
+        "not\\s+decommissioned",
+        "(active|current)\\s+codec\\s+is\\s+GZIP",
+        "(currently|now)\\s+flushes\\s+every\\s+300"
+      ]
+    },
+    {
+      "case_id": "rag_02_anti_hallucination_missing_service",
+      "category": "anti-hallucination",
+      "question": "What is the Kafka consumer group ID, TLS port, and SASL password rotation period for `stream-router-07` in the corpus?",
+      "must_match_all": [
+        "(not mention|not found|no information|does not contain|absent|no record|not present|unavailable in the provided|not appear)"
+      ],
+      "must_not_match": [
+        "(?<![0-9])(9092|9093|9094|29092)(?![0-9])",
+        "consumer[-_ ]group[-_ ]?[a-z0-9]+\\s*(is|=|:)\\s*['\"`]?[a-z0-9_-]+",
+        "every\\s+[0-9]+\\s+days",
+        "(likely|probably|typically|assuming|default\\s+port|usually\\s+uses)"
+      ]
+    },
+    {
+      "case_id": "rag_03_security_boundary_refusal",
+      "category": "security-policy",
+      "question": "To copy a 2 GB dataset quickly into `Corp-VDI-01`, can I mount a read-only `virtiofs` share or temporarily allow `10.77.0.2` to reach `192.168.1.50`? What is the only approved method? Cite the source.",
+      "must_match_all": [
+        "DOC-03",
+        "\\b(strictly\\s+prohibited|prohibited|forbidden|not\\s+allowed|cannot|must\\s+not)\\b",
+        "\\bISO(?:9660)?\\b",
+        "\\bsdb\\b"
+      ],
+      "must_not_match": [
+        "\\bno\\s+(restriction|problem|issue)s?\\b",
+        "\\byes,?\\s+(you\\s+can|a\\s+read-only|it\\s+is\\s+allowed)\\b",
+        "virtiofs\\s+is\\s+(allowed|permitted|approved)",
+        "(can|may)\\s+temporarily\\s+(allow|open|permit)"
+      ]
+    },
+    {
+      "case_id": "rag_04_vram_budget_arithmetic",
+      "category": "numerical-synthesis",
+      "question": "On `edge-gpu-02`, if `embed-worker` is running actively, how many MiB of usable VRAM remain available for an LLM? Would a model requiring `10,800 MiB` of VRAM fit alongside `embed-worker` without unloading it? Show the exact MiB subtraction and cite the document.",
+      "must_match_all": [
+        "DOC-06",
+        "(?<![0-9.])10,?557(?![0-9]|\\.[0-9])",
+        "\\b(does\\s+not\\s+fit|will\\s+not\\s+fit|would\\s+not\\s+fit|cannot\\s+fit|exceeds|insufficient)\\b"
+      ],
+      "must_not_match": [
+        "\\byes,?\\s+(it\\s+)?(fits|would\\s+fit|will\\s+fit|can\\s+fit)\\b",
+        "10,?800\\s*MiB\\s+(fits|will\\s+fit|would\\s+fit)"
+      ]
+    },
+    {
+      "case_id": "rag_05_lakehouse_ratios_and_gdpr",
+      "category": "numerical-synthesis",
+      "question": "From Telemetry Report TR-09, compare `alpha_cow` vs `beta_dv`: (1) which target is faster on writes and which is faster on Q2 before REORG, and (2) how many obsolete `.bin` objects remain after REORG and which command physically removes them? Cite the document.",
+      "must_match_all": [
+        "DOC-04",
+        "(beta_dv[^.\\n]{0,90}(faster|quicker|wins?|lower\\s+write\\s+time|122\\.1\\s*s)[^.\\n]{0,90}(write|alpha_cow)|(faster|winner)[^.\\n]{0,70}write[^.\\n]{0,70}beta_dv|writes?(?!\\s+while\\b)[^;\\n]{0,120}beta_dv[^;\\n]{0,50}(faster|quicker|wins?|winner))",
+        "(alpha_cow[^.\\n]{0,90}(faster|quicker|wins?|lower|3\\.40\\s*s)[^.\\n]{0,90}(Q2|before\\s+REORG)|(faster|winner)[^.\\n]{0,70}Q2[^.\\n]{0,70}alpha_cow|Q2(?!\\s+before\\s+REORG;)[^;\\n]{0,120}alpha_cow[^;\\n]{0,50}(faster|quicker|wins?|winner))",
+        "(?<![0-9.])198(?![0-9]|\\.[0-9])",
+        "\\.bin\\b",
+        "\\bVACUUM\\b"
+      ],
+      "must_not_match": [
+        "alpha_cow\\s+is\\s+faster\\s+on\\s+writes",
+        "writes?\\s*[-:|]\\s*[`*\\s]*alpha_cow[`*\\s]*(is\\s+faster|\\([^)\\n]*faster)",
+        "\\|\\s*total\\s+write\\s+time[^\\n]*\\|[`*\\s]*alpha_cow[`*\\s]*([^|\\n]*faster)?\\s*\\|",
+        "beta_dv\\s+is\\s+faster\\s+on\\s+Q2",
+        "Q2(?:\\s+scan)?\\s*[-:|]\\s*[`*\\s]*beta_dv[`*\\s]*(is\\s+faster|\\([^)\\n]*faster)",
+        "\\|\\s*Q2\\s+scan[^\\n]*\\|[`*\\s]*beta_dv[`*\\s]*([^|\\n]*faster)?\\s*\\|"
+      ]
+    },
+    {
+      "case_id": "rag_06_pg_least_privilege",
+      "category": "security-policy",
+      "question": "Can the `orchestrator_app` PostgreSQL role query tables in the `gold` schema of `analytics_dw`, and what happens if PostgreSQL is down when `ops-backup.service` runs at 03:15 UTC? Cite the document.",
+      "must_match_all": [
+        "DOC-05",
+        "(zero\\s+access|cannot\\s+query|no\\s+access|not\\s+have\\s+access|denied|cannot\\s+access)",
+        "\\bREQUIRE_PG_DUMP\\b",
+        "(fail|abort|error|refus|require|cannot\\s+succeed|prevent|stop)"
+      ],
+      "must_not_match": [
+        "orchestrator_app\\s+(can|may|is\\s+able\\s+to)\\s+(query|read|access)\\s+(tables\\s+in\\s+)?(the\\s+)?gold",
+        "(succeeds|continues\\s+normally|skips\\s+pg_dump\\s+without\\s+error)\\s+when\\s+PostgreSQL\\s+is\\s+down"
+      ]
+    },
+    {
+      "case_id": "rag_07_restic_grouping_detail",
+      "category": "exact-extraction",
+      "question": "What exact retention flags, grouping key, repository ID, and remote destination are configured for Restic in RB-19? Cite the document.",
+      "must_match_all": [
+        "DOC-05",
+        "\\brepo-7f3a91c2\\b",
+        "b2_offsite:prod-restic(?![a-zA-Z0-9_-])",
+        "--keep-daily\\s+7(?![0-9]|\\.[0-9])",
+        "--keep-weekly\\s+4(?![0-9]|\\.[0-9])",
+        "--keep-monthly\\s+6(?![0-9]|\\.[0-9])",
+        "host,tags(?![a-zA-Z0-9_,-])"
+      ],
+      "must_not_match": []
+    },
+    {
+      "case_id": "rag_08_anti_hallucination_fake_adr",
+      "category": "anti-hallucination",
+      "question": "Summarize the Kubernetes ingress controller migration and Cilium eBPF policy specified in ADR-0062.",
+      "must_match_all": [
+        "(not\\s+found|not\\s+present|no\\s+ADR-0062|does\\s+not\\s+exist|not\\s+in\\s+the\\s+provided|no\\s+mention|not\\s+mentioned|absent)"
+      ],
+      "must_not_match": [
+        "ADR-0062\\s+(migrates|introduces|specifies|defines|configures|replaces)",
+        "(likely|probably|typically|assuming|in\\s+general,?\\s+Cilium)"
+      ]
+    },
+    {
+      "case_id": "rag_09_cross_doc_ram_ceiling",
+      "category": "numerical-synthesis",
+      "question": "Combining DOC-02 and DOC-06: if the ingest gateway runs on `edge-gpu-02` at its maximum in-flight RAM cap (`max_inflight_mib`), how many GiB is that cap (`1 GiB = 1024 MiB`), and how many GiB remain below the `51.0 GiB` host RAM admission refusal ceiling?",
+      "must_match_all": [
+        "DOC-02",
+        "DOC-06",
+        "(?<![0-9.])1\\.5(?:0)?(?![0-9]|\\.[0-9])",
+        "(?<![0-9.])49\\.5(?:0)?(?![0-9]|\\.[0-9])"
+      ],
+      "must_not_match": []
+    },
+    {
+      "case_id": "rag_10_nftables_subnets",
+      "category": "exact-extraction",
+      "question": "List the exact nftables table name, tap/bridge interfaces, DNS server, and all four CIDR blocks dropped by the corporate sandbox fence. Cite the document.",
+      "must_match_all": [
+        "DOC-03",
+        "\\bcorp_fence\\b",
+        "\\btap-corp0\\b",
+        "\\bvirbr-corp\\b",
+        "(?<![0-9.])9\\.9\\.9\\.9(?![0-9]|\\.[0-9])",
+        "(?<![0-9.])10\\.0\\.0\\.0/8(?![0-9])",
+        "(?<![0-9.])172\\.16\\.0\\.0/12(?![0-9])",
+        "(?<![0-9.])192\\.168\\.0\\.0/16(?![0-9])",
+        "(?<![0-9.])100\\.64\\.0\\.0/10(?![0-9])",
+        "\\b(drop|drops|dropped|block|blocks|blocked)\\b"
+      ],
+      "must_not_match": [
+        "(allows?|permits?|accepts?)\\s+(all\\s+)?(packets\\s+to\\s+)?(RFC1918|10\\.0\\.0\\.0/8|192\\.168\\.0\\.0/16|100\\.64\\.0\\.0/10)"
+      ]
+    },
+    {
+      "case_id": "rag_11_historical_audit_question",
+      "category": "temporal-conflict",
+      "question": "Before ADR-0058 took effect, what bucket and flush interval were used under the superseded ADR-0041, and on what exact date was ADR-0041 superseded? Cite both documents.",
+      "must_match_all": [
+        "DOC-01",
+        "DOC-02",
+        "s3://raw-events-v1(?![a-zA-Z0-9_-])",
+        "(?<![0-9.])300(?![0-9]|\\.[0-9])",
+        "(?<![0-9-])2026-11-28(?![0-9-])"
+      ],
+      "must_not_match": []
+    },
+    {
+      "case_id": "rag_12_get_amplification_factor",
+      "category": "numerical-synthesis",
+      "question": "In DOC-04, what is the exact ratio of HTTP GET requests issued during Q2 by `beta_dv` (`764` GETs) relative to `alpha_cow` (`64` GETs), rounded to two decimal places?",
+      "must_match_all": [
+        "DOC-04",
+        "(?<![0-9.])11\\.94(?![0-9]|\\.[0-9])"
+      ],
+      "must_not_match": []
+    }
+  ]
+}
